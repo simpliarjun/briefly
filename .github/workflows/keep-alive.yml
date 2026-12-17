@@ -1,0 +1,24 @@
+name: Supabase Keep-Alive & Maintenance
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-maintenance:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call Vercel maintenance cron endpoint
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Missing APP_URL or CRON_SECRET GitHub repository secrets" >&2
+            exit 1
+          fi
+          base_url="${APP_URL%/}"
+          curl --fail --show-error --silent --retry 2 --max-time 30 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${base_url}/api/cron/maintenance"

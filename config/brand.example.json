@@ -1,0 +1,10 @@
+{
+  "defaultBrandName": "",
+  "sectors": ["Tech", "Mobile", "Lifestyle", "Other"],
+  "competitorsBySector": {
+    "Tech": ["Apple", "Google", "Microsoft", "Samsung", "Sony"],
+    "Mobile": ["Apple", "Samsung", "Google Pixel", "Nothing", "Xiaomi"],
+    "Lifestyle": ["Patagonia", "Everlane", "Allbirds", "Lululemon", "Nike"],
+    "Other": []
+  }
+}

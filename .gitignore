@@ -1,0 +1,46 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-server/
+build/
+.vercel/
+.cache/
+.vite/
+vite.config.*.timestamp-*
+*.tsbuildinfo
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+config/brand.json
+
+# Logs, coverage & test outputs
+logs/
+*.log
+*-debug.log*
+.tmp-*
+coverage/
+playwright-report/
+test-results/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# Local AI / agent directories
+.local-handoff/
+.agents/
+.claude/
+.cursor/
+.cursorrules
+.antigravity/
+.windsurf/
+.windsurfrules
+.opencode-skills/
+/.plugins/
