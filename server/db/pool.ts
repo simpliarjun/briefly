@@ -4,6 +4,20 @@ export interface DbQueryable {
   query<T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]): Promise<QueryResult<T>>
 }
 
+function normalizeSslConnectionString(connectionString: string): string {
+  try {
+    const parsed = new URL(connectionString)
+    const mode = parsed.searchParams.get('sslmode')?.toLowerCase()
+    if (mode === 'require' || mode === 'prefer' || mode === 'verify-ca') {
+      // pg-connection-string treats sslmode=require as verify-full, overriding ssl.rejectUnauthorized=false
+      parsed.searchParams.delete('sslmode')
+    }
+    return parsed.toString()
+  } catch {
+    return connectionString
+  }
+}
+
 export function createPool(
   connectionString: string,
   useSsl: boolean,
@@ -17,13 +31,16 @@ export function createPool(
     serverless ||
     connectionString.includes('pooler.supabase.com') ||
     /:6543(\/|\?|$)/.test(connectionString)
+  const enableSsl =
+    !isLocalHost &&
+    (useSsl || /\bsslmode=(?:require|prefer|verify-ca)\b/i.test(connectionString))
 
   return new Pool({
-    connectionString,
+    connectionString: enableSsl ? normalizeSslConnectionString(connectionString) : connectionString,
     max: serverless ? 1 : isPooler ? 2 : 10,
     idleTimeoutMillis: isPooler ? 10_000 : 30_000,
     connectionTimeoutMillis: 10_000,
-    ssl: useSsl && !isLocalHost ? { rejectUnauthorized: false } : undefined,
+    ssl: enableSsl ? { rejectUnauthorized: false } : undefined,
   })
 }
 

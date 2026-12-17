@@ -360,8 +360,14 @@ describe('Free Tier Guardrails, Grounding Fallback & Vercel Stateless Readiness'
     expect(vercelCfg.functions?.['api/index.ts']?.maxDuration).toBe(300)
     expect(vercelCfg.crons).toEqual([{ path: '/api/cron/maintenance', schedule: '0 3 * * *' }])
 
-    const serverlessPool = createPool('postgres://user:pass@aws-0.pooler.supabase.com:6543/postgres', true, true)
+    const serverlessPool = createPool(
+      'postgres://user:pass@aws-0.pooler.supabase.com:6543/postgres?sslmode=require',
+      true,
+      true,
+    )
     expect(serverlessPool.options.max).toBe(1)
+    expect(serverlessPool.options.connectionString).not.toContain('sslmode=require')
+    expect(serverlessPool.options.ssl).toEqual({ rejectUnauthorized: false })
     await serverlessPool.end()
   })
 })
