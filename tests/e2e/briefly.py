@@ -602,6 +602,96 @@ def main() -> int:
                 save_shot(page, shots_dir, 'desktop-dark-composer.png')
                 record_contrast(page, 'desktop-dark-composer', contrast_findings)
 
+                # Desktop Dark (1440x900) Brand News Discovery + One-Click Summarise Handoff
+                page.locator('#prompt').fill('Lava')
+                page.locator('.mode-pill').get_by_text('Research').wait_for()
+                disc_requests = []
+                def handle_desktop_discovery(route):
+                    body = json.loads(route.request.post_data or '{}')
+                    disc_requests.append(body)
+                    if body.get('mode') == 'link_brief':
+                        route.fulfill(
+                            status=200,
+                            content_type='application/json',
+                            body=json.dumps({
+                                'generationSessionId': '33333333-3333-4333-8333-333333333333',
+                                'mode': 'link_brief',
+                                'batchId': '33333333-3333-4333-8333-333333333333',
+                                'items': [
+                                    {
+                                        'itemId': 'handoff-1',
+                                        'status': 'ok',
+                                        'url': 'https://indianexpress.com/article/lava-5g-launch',
+                                        'headline': 'Lava Launches Budget 5G Phone in India Under Rs 15,000',
+                                        'description': 'Lava launched a new 5G smartphone in India priced under Rs 15,000, adding a 120Hz display, Dimensity chipset, 5,000mAh battery, and clean Android 15 software for retail buyers across Tier-2 and Tier-3 offline stores.',
+                                        'plainText': 'Lava Launches Budget 5G Phone in India Under Rs 15,000\n\nhttps://indianexpress.com/article/lava-5g-launch\n\nLava launched a new 5G smartphone in India priced under Rs 15,000, adding a 120Hz display, Dimensity chipset, 5,000mAh battery, and clean Android 15 software for retail buyers across Tier-2 and Tier-3 offline stores.',
+                                        'attempts': 1,
+                                    }
+                                ],
+                                'plainText': 'Lava Launches Budget 5G Phone in India Under Rs 15,000\n\nhttps://indianexpress.com/article/lava-5g-launch\n\nLava launched a new 5G smartphone in India priced under Rs 15,000, adding a 120Hz display, Dimensity chipset, 5,000mAh battery, and clean Android 15 software for retail buyers across Tier-2 and Tier-3 offline stores.',
+                                'dailyQuota': {'used': 2, 'limit': 10},
+                            }),
+                        )
+                    else:
+                        route.fulfill(
+                            status=200,
+                            content_type='application/json',
+                            body=json.dumps({
+                                'generationSessionId': '44444444-4444-4444-8444-444444444444',
+                                'mode': 'discovery',
+                                'result': {
+                                    'title': 'Lava India News Discovery',
+                                    'lede': 'Recent smartphone launches and retail updates for Lava.',
+                                    'shortVersion': 'Lava expanded its budget 5G smartphone range in India this week with new sub-Rs 15,000 models and wider offline distributor coverage across regional retail markets, positioning clean Android updates as a differentiator.',
+                                    'keyPoints': [{'lead': 'New 5G SKU.', 'body': 'Targeted at budget buyers.'}],
+                                    'whyItMatters': 'Strengthens domestic 5G market presence.',
+                                    'dateRangeUsed': '7 days',
+                                    'readTime': '2 min read',
+                                    'noRecentNews': False,
+                                    'noReliableSources': False,
+                                    'discoveredStories': [
+                                        {
+                                            'id': 'story-1',
+                                            'headline': 'Lava Launches Budget 5G Phone in India Under Rs 15,000',
+                                            'details': 'Lava unveiled a new 5G model with clean Android 15 and offline retail availability.',
+                                            'publishedDate': '15 Dec 2026',
+                                            'url': 'https://indianexpress.com/article/lava-5g-launch',
+                                            'publisher': 'indianexpress.com',
+                                            'sourceTitle': 'Indian Express',
+                                        },
+                                        {
+                                            'id': 'story-2',
+                                            'headline': 'Lava Expands North India Retail Distribution',
+                                            'details': 'Distributor network grows across Tier-2 smartphone markets.',
+                                            'url': 'https://livemint.com/tech/lava-retail',
+                                            'publisher': 'livemint.com',
+                                            'sourceTitle': 'Mint',
+                                        },
+                                    ],
+                                    'sources': [
+                                        {'title': 'Indian Express', 'url': 'https://indianexpress.com/article/lava-5g-launch', 'publisher': 'indianexpress.com'},
+                                        {'title': 'Mint', 'url': 'https://livemint.com/tech/lava-retail', 'publisher': 'livemint.com'},
+                                    ],
+                                    'searchSuggestionsHtml': '<div class="search-chip"><a href="https://google.com/search?q=Lava+5G">Lava 5G</a></div>',
+                                },
+                                'dailyQuota': {'used': 1, 'limit': 10},
+                            }),
+                        )
+                page.route('**/api/summaries/generate', handle_desktop_discovery)
+                page.get_by_role('button', name='Create summary').click()
+                page.locator('.discovery-card h3', has_text='Lava Launches Budget 5G Phone in India Under Rs 15,000').wait_for()
+                page.locator('.sources-panel .search-suggestions-frame').wait_for()
+                assert disc_requests[0].get('mode') == 'discovery', disc_requests
+                record_contrast(page, 'desktop-dark-discovery', contrast_findings)
+                save_shot(page, shots_dir, 'desktop-dark-discovery.png')
+
+                page.locator('.discovery-card').first.get_by_role('button', name='Summarise').click()
+                page.locator('.link-brief-card h2', has_text='Lava Launches Budget 5G Phone in India Under Rs 15,000').wait_for()
+                assert disc_requests[1].get('mode') == 'link_brief'
+                assert disc_requests[1].get('links') == ['https://indianexpress.com/article/lava-5g-launch']
+                record_contrast(page, 'desktop-dark-discovery-handoff', contrast_findings)
+                page.unroute_all()
+
                 saved_cookies = ctx.cookies()
                 ctx.close()
                 browser.close()
@@ -929,6 +1019,166 @@ def main() -> int:
                 lb_page.locator('.link-brief-card h2', has_text='HMD Solo 2 Renders Surface Online').wait_for()
                 lb_page.unroute_all()
                 lb_ctx.close()
+
+                # Mobile Light (390x844) Discovery: cards + multi-select Summarise + Free-Tier unavailable + Try 30 days
+                md_ctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+                md_ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
+                md_ctx.add_cookies(saved_cookies)
+                mdp = md_ctx.new_page()
+                mdp.set_default_timeout(15000)
+                mdp.on('console', lambda m: console_errors.append(m.text) if m.type == 'error' else None)
+                mdp.on('pageerror', lambda e: console_errors.append(f'PAGEERROR: {e}'))
+                mdp.goto(url, wait_until='networkidle')
+                mdp.locator('.mobile-nav').get_by_role('button', name='New').click()
+                mdp.locator('.category-card', has_text='Brand').click()
+                mdp.locator('#prompt').fill('Lava')
+
+                md_requests = []
+                def handle_mobile_discovery(route):
+                    body = json.loads(route.request.post_data or '{}')
+                    md_requests.append(body)
+                    if body.get('mode') == 'link_brief':
+                        route.fulfill(
+                            status=200,
+                            content_type='application/json',
+                            body=json.dumps({
+                                'generationSessionId': '55555555-5555-4555-8555-555555555555',
+                                'mode': 'link_brief',
+                                'batchId': '55555555-5555-4555-8555-555555555555',
+                                'items': [
+                                    {
+                                        'itemId': 'm-1',
+                                        'status': 'ok',
+                                        'url': 'https://indianexpress.com/article/lava-5g-launch',
+                                        'headline': 'Lava Launches 5G Phone Under Rs 15,000',
+                                        'description': 'Lava launched a 5G handset priced under Rs 15,000 across retail stores in India.',
+                                        'plainText': 'Lava Launches 5G Phone Under Rs 15,000\n\nhttps://indianexpress.com/article/lava-5g-launch\n\nLava launched a 5G handset priced under Rs 15,000 across retail stores in India.',
+                                        'attempts': 1,
+                                    },
+                                ],
+                                'plainText': 'Lava Launches 5G Phone Under Rs 15,000\n\nhttps://indianexpress.com/article/lava-5g-launch\n\nLava launched a 5G handset priced under Rs 15,000 across retail stores in India.',
+                                'dailyQuota': {'used': 2, 'limit': 10},
+                            }),
+                        )
+                    elif len(md_requests) == 1:
+                        route.fulfill(
+                            status=200,
+                            content_type='application/json',
+                            body=json.dumps({
+                                'generationSessionId': '66666666-6666-4666-8666-666666666666',
+                                'mode': 'discovery',
+                                'result': {
+                                    'title': 'Lava India Coverage',
+                                    'lede': 'Verified stories for Lava.',
+                                    'shortVersion': 'Lava expanded budget 5G models in India with retail partnerships across key regional markets.',
+                                    'keyPoints': [],
+                                    'whyItMatters': 'Sustains budget 5G presence.',
+                                    'dateRangeUsed': '7 days',
+                                    'readTime': '1 min read',
+                                    'noRecentNews': False,
+                                    'noReliableSources': False,
+                                    'discoveredStories': [
+                                        {
+                                            'id': 'ms-1',
+                                            'headline': 'Lava Launches 5G Phone Under Rs 15,000',
+                                            'details': 'New budget 5G phone goes on sale in India.',
+                                            'publishedDate': '15 Dec 2026',
+                                            'url': 'https://indianexpress.com/article/lava-5g-launch',
+                                            'publisher': 'indianexpress.com',
+                                        },
+                                    ],
+                                    'sources': [{'title': 'Indian Express', 'url': 'https://indianexpress.com/article/lava-5g-launch', 'publisher': 'indianexpress.com'}],
+                                    'searchSuggestionsHtml': '<div class="search-chip"><a href="https://google.com/search?q=Lava">Lava</a></div>',
+                                },
+                                'dailyQuota': {'used': 1, 'limit': 10},
+                            }),
+                        )
+                    elif len(md_requests) == 3:
+                        route.fulfill(
+                            status=200,
+                            content_type='application/json',
+                            body=json.dumps({
+                                'generationSessionId': '77777777-7777-4777-8777-777777777777',
+                                'mode': 'discovery',
+                                'result': {
+                                    'title': 'Live news discovery unavailable',
+                                    'lede': 'Live web search is unavailable on the current Free Tier key or quota.',
+                                    'shortVersion': 'Live web news discovery could not run under the current Free Tier quota.',
+                                    'keyPoints': [],
+                                    'whyItMatters': 'Paste article links directly into Link Brief Mode.',
+                                    'dateRangeUsed': '7 days',
+                                    'readTime': '1 min read',
+                                    'noRecentNews': False,
+                                    'noReliableSources': False,
+                                    'discoveryUnavailable': True,
+                                    'discoveredStories': [],
+                                    'groundingNotice': 'Live web news discovery is unavailable on the current Free Tier key or quota. Paste article links directly into Link Brief Mode to generate briefs.',
+                                    'sources': [],
+                                    'searchSuggestionsHtml': None,
+                                },
+                                'dailyQuota': {'used': 1, 'limit': 10},
+                            }),
+                        )
+                    else:
+                        route.fulfill(
+                            status=200,
+                            content_type='application/json',
+                            body=json.dumps({
+                                'generationSessionId': '88888888-8888-4888-8888-888888888888',
+                                'mode': 'discovery',
+                                'result': {
+                                    'title': 'Lava query',
+                                    'lede': 'No verified stories found.',
+                                    'shortVersion': 'No verified news links matched this query.',
+                                    'keyPoints': [],
+                                    'whyItMatters': 'Try a wider window.',
+                                    'dateRangeUsed': body.get('dateRange', '7 days'),
+                                    'readTime': '1 min read',
+                                    'noRecentNews': False,
+                                    'noReliableSources': True,
+                                    'discoveredStories': [],
+                                    'sources': [],
+                                    'searchSuggestionsHtml': None,
+                                },
+                                'dailyQuota': {'used': 2, 'limit': 10},
+                            }),
+                        )
+
+                mdp.route('**/api/summaries/generate', handle_mobile_discovery)
+                mdp.get_by_role('button', name='Create summary').click()
+                mdp.locator('.discovery-card h3', has_text='Lava Launches 5G Phone Under Rs 15,000').wait_for()
+                assert_no_horizontal_overflow(mdp, 'mobile-light-discovery')
+                record_contrast(mdp, 'mobile-light-discovery', contrast_findings)
+                t = mdp.evaluate(TOUCH_TARGET_SCRIPT)
+                if t:
+                    touch_failures['mobile-light-discovery'] = t
+
+                # Select story -> Summarise selected (1) -> Link Brief Copy
+                mdp.locator('.discovery-select input[type="checkbox"]').first.check()
+                mdp.get_by_role('button', name='Summarise selected (1)').click()
+                mdp.locator('.link-brief-card h2', has_text='Lava Launches 5G Phone Under Rs 15,000').wait_for()
+                mdp.locator('.link-brief-card-actions button').first.click()
+                copied_disc = mdp.evaluate('() => navigator.clipboard.readText()')
+                assert 'https://indianexpress.com/article/lava-5g-launch' in copied_disc
+
+                # Free-Tier unavailable notice + Paste article links cue
+                mdp.locator('.result-main .back-link').click()
+                mdp.locator('#prompt').fill('Lava')
+                mdp.get_by_role('button', name='Create summary').click()
+                mdp.get_by_role('heading', name='Live web discovery unavailable').wait_for()
+                mdp.get_by_role('button', name='Retry').wait_for()
+                mdp.get_by_role('button', name='Paste article links').click()
+                mdp.locator('#attachment-url').wait_for()
+
+                # Empty chunks -> No reliable sources found + Try 30 days widens dateRange
+                mdp.get_by_role('button', name='Close link field').click()
+                mdp.get_by_role('button', name='Create summary').click()
+                mdp.get_by_role('heading', name='No reliable sources found').wait_for()
+                mdp.get_by_role('button', name='Try 30 days').click()
+                mdp.get_by_role('heading', name='No reliable sources found').wait_for()
+                assert md_requests[-1].get('dateRange') == '30 days', md_requests
+                mdp.unroute_all()
+                md_ctx.close()
 
                 # Mobile Welcome & Login check
                 mw_ctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)

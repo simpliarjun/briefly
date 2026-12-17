@@ -29,6 +29,16 @@ import {
   type SummaryMode,
 } from './briefValidator.js'
 
+export interface DiscoveredStory {
+  id: string
+  headline: string
+  details: string
+  url: string
+  publishedDate?: string
+  publisher?: string
+  sourceTitle?: string
+}
+
 export interface GroundedSource {
   title: string
   url: string
@@ -51,6 +61,9 @@ export interface GeneratedSummaryPayload {
   readTime: string
   noRecentNews: boolean
   noReliableSources: boolean
+  discoveryUnavailable?: boolean
+  retryAfterSeconds?: number
+  discoveredStories?: DiscoveredStory[]
   groundingNotice?: string | null
   personalise?: PersonaliseSettings
   sources: GroundedSource[]
@@ -657,7 +670,7 @@ export function mapEffortToThinkingLevel(effort: AppEnv['GEMINI_EFFORT']): Think
   return ThinkingLevel.MEDIUM
 }
 
-function formatCurrentDateInTimeZone(timeZone: string): string {
+export function formatCurrentDateInTimeZone(timeZone: string): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone,
@@ -670,7 +683,7 @@ function formatCurrentDateInTimeZone(timeZone: string): string {
   }
 }
 
-function buildSystemInstruction(
+export function buildSystemInstruction(
   personalise: PersonaliseSettings,
   sector: string,
   todayIso: string,
@@ -722,7 +735,7 @@ export async function waitWithAbort(ms: number, signal: AbortSignal): Promise<vo
   })
 }
 
-function isQuotaOrBillingSearchError(err: unknown): boolean {
+export function isQuotaOrBillingSearchError(err: unknown): boolean {
   const status = (err as { status?: number })?.status
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase()
   return (
@@ -922,7 +935,7 @@ const RESEARCH_REPAIR_JSON_SCHEMA = {
   },
 }
 
-async function enforceResearchSummaryRules(
+export async function enforceResearchSummaryRules(
   client: GeminiClientLike,
   env: AppEnv,
   result: GeneratedSummaryPayload,

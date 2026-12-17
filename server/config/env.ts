@@ -20,6 +20,8 @@ const envSchema = z.object({
   GEMINI_GROUNDING_MODE: z.enum(['auto', 'required', 'off']).optional(),
   GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
   GEMINI_FALLBACK_MODEL: z.string().trim().optional().default(''),
+  GEMINI_DISCOVERY_MODEL: z.string().trim().optional().default(''),
+  GEMINI_DISCOVERY_MAX_ITEMS: z.coerce.number().int().min(1).max(10).default(6),
   GEMINI_EFFORT: z.enum(['low', 'medium', 'high']).default('low'),
   GEMINI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(16384).default(2048),
   ENABLE_GOOGLE_SEARCH: z.enum(['true', 'false', '1', '0']).optional(),
@@ -71,6 +73,10 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     GEMINI_GROUNDING_MODE: groundingMode,
     GEMINI_MODEL: raw.GEMINI_MODEL,
     GEMINI_FALLBACK_MODEL: raw.GEMINI_FALLBACK_MODEL,
+    GEMINI_DISCOVERY_MODEL:
+      raw.GEMINI_DISCOVERY_MODEL ||
+      (raw.GEMINI_FREE_TIER_MODE ? 'gemini-2.5-flash-lite' : raw.GEMINI_MODEL),
+    GEMINI_DISCOVERY_MAX_ITEMS: raw.GEMINI_DISCOVERY_MAX_ITEMS,
     GEMINI_EFFORT: raw.GEMINI_EFFORT,
     GEMINI_MAX_OUTPUT_TOKENS: raw.GEMINI_MAX_OUTPUT_TOKENS,
     ENABLE_GOOGLE_SEARCH: groundingMode !== 'off',

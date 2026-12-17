@@ -1,7 +1,7 @@
 import { ApiError } from '../middleware/errorHandler.js'
 import { validateExternalUrl } from './gemini.js'
 
-export type SummaryMode = 'research' | 'link_brief'
+export type SummaryMode = 'research' | 'link_brief' | 'discovery'
 
 export type LinkBriefItem =
   | {

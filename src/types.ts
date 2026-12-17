@@ -1,5 +1,5 @@
 export type Category = 'Brand' | 'Industry' | 'Competition' | 'General'
-export type SummaryMode = 'research' | 'link_brief'
+export type SummaryMode = 'research' | 'link_brief' | 'discovery'
 
 export type LinkBriefItem =
   | {
@@ -82,6 +82,16 @@ export interface BrandConfigResponse {
   }
 }
 
+export interface DiscoveredStory {
+  id: string
+  headline: string
+  details: string
+  url: string
+  publishedDate?: string
+  publisher?: string
+  sourceTitle?: string
+}
+
 export interface GroundedSource {
   title: string
   url: string
@@ -104,6 +114,9 @@ export interface GeneratedSummaryPayload {
   readTime: string
   noRecentNews: boolean
   noReliableSources: boolean
+  discoveryUnavailable?: boolean
+  retryAfterSeconds?: number
+  discoveredStories?: DiscoveredStory[]
   groundingNotice?: string | null
   personalise?: PersonaliseSettings
   sources: GroundedSource[]

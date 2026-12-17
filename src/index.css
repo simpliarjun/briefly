@@ -238,6 +238,29 @@
   .personalise-popover { width:100%; max-width:none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .category-card, .sidebar-new, .send-button, .chip, .suggestion-chip, .tool-select, .restore-button, .link-brief-card-actions button { transition:none; }
+  .category-card, .sidebar-new, .send-button, .chip, .suggestion-chip, .tool-select, .restore-button, .link-brief-card-actions button, .discovery-summarise-btn { transition:none; }
   .category-card:hover, .button:hover { transform:none; }
+}
+.result-error-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+.grounding-notice-body { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.grounding-notice-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.discovery-section { margin:28px 0; }
+.discovery-section-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+.discovery-section-head h2 { margin:0; font:22px 'DM Serif Display',serif; color:var(--ink); }
+.discovery-section-head h2 span { color:#6c6875; font:10px 'DM Sans',sans-serif; vertical-align:top; margin-left:6px; }
+.dark-theme .discovery-section-head h2 span { color:var(--muted); }
+.discovery-batch-btn { min-height:40px; padding:0 16px; }
+.discovery-card h3 { margin:0; font-size:18px; line-height:1.35; font-family:'DM Serif Display',serif; font-weight:400; color:var(--ink); }
+.discovery-card-top { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.discovery-select { display:inline-flex; align-items:center; gap:7px; font-size:11px; font-weight:600; color:var(--ink); cursor:pointer; min-height:32px; }
+.discovery-select input { width:16px; height:16px; accent-color:#7771c8; cursor:pointer; }
+.discovery-card-meta { font-size:11px; color:#5f5d66; }
+.dark-theme .discovery-card-meta { color:var(--muted); }
+.discovery-summarise-btn { transition:transform 120ms cubic-bezier(.23,1,.32,1), background 150ms ease, border-color 150ms ease; }
+.discovery-summarise-btn:active { transform:scale(.97); }
+@media (hover: hover) and (pointer: fine) {
+  .discovery-summarise-btn:hover { border-color:#bcb3dc; }
+}
+@media (pointer: coarse), (max-width:600px) {
+  .discovery-select, .discovery-summarise-btn, .grounding-notice-actions button { min-height:44px; }
 }

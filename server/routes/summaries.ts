@@ -29,6 +29,7 @@ import {
   followUpLinkBrief,
   generateLinkBriefBatch,
 } from '../services/linkBriefService.js'
+import { discoverBrandNews } from '../services/discoveryService.js'
 import { consumeDailyQuota, refundDailyQuota } from '../services/retention.js'
 
 const categorySchema = z.enum(['Brand', 'Industry', 'Competition', 'General'])
@@ -51,7 +52,7 @@ export const personaliseSchema = z
   .optional()
 
 const generateSchema = z.object({
-  mode: z.enum(['auto', 'research', 'link_brief']).optional().default('auto'),
+  mode: z.enum(['auto', 'research', 'link_brief', 'discovery']).optional().default('auto'),
   category: categorySchema,
   prompt: z.string().trim().max(4000).default(''),
   brandName: z.string().trim().max(80).default(''),
@@ -323,6 +324,41 @@ export function createSummariesRouter(deps: {
         res.json({
           ...batch,
           dailyQuota,
+        })
+      } else if (parsed.mode === 'discovery' && uploadedFiles.length === 0) {
+        const discovery = await discoverBrandNews(
+          client,
+          sessionRegistry,
+          env,
+          {
+            sessionId,
+            userId: user.id,
+            category: parsed.category,
+            prompt: parsed.prompt,
+            brandName: parsed.brandName,
+            sector: parsed.sector,
+            competitors: parsed.competitors,
+            dateRange: parsed.dateRange,
+            timeZone: parsed.timeZone,
+            preferences: user.preferences,
+            personalise: parsed.personalise,
+            notes,
+          },
+          abortController.signal,
+        )
+        let effectiveQuota = dailyQuota
+        if (discovery.refundQuota) {
+          await refundDailyQuota(pool, user.id).catch(() => {})
+          effectiveQuota = { ...dailyQuota, used: Math.max(0, dailyQuota.used - 1) }
+        }
+        if (discovery.result.retryAfterSeconds) {
+          res.setHeader('Retry-After', String(discovery.result.retryAfterSeconds))
+        }
+        res.json({
+          generationSessionId: discovery.generationSessionId,
+          mode: 'discovery',
+          result: discovery.result,
+          dailyQuota: effectiveQuota,
         })
       } else {
         const generated = await generateGroundedSummary(

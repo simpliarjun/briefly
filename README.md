@@ -72,6 +72,8 @@ Created and reset accounts receive a one-time random temporary password and must
 | `GEMINI_GROUNDING_MODE` | `auto` | Uses Google Search grounding when available; falls back to input/note-only summary with a notice when search quota rejects (`required` / `off` also supported) |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Primary model |
 | `GEMINI_FALLBACK_MODEL` | `gemini-3.8-flash` | Fallback model on upstream `404`/`503` responses |
+| `GEMINI_DISCOVERY_MODEL` | `gemini-2.5-flash-lite` (Free Tier) / `GEMINI_MODEL` | Model used for Brand News Discovery (`googleSearch` grounding), with fallback on `404`/`503` |
+| `GEMINI_DISCOVERY_MAX_ITEMS` | `6` | Maximum discovered news stories returned per query (`1`–`10`) |
 | `GEMINI_EFFORT` | `low` | Keeps thinking token usage inside Free Tier TPM limits |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `2048` | Caps output token count per response |
 | `DAILY_GENERATION_LIMIT` | `10` | Daily generation and follow-up limit per user |

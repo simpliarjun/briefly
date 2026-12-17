@@ -105,6 +105,7 @@ export const summariesApi = {
   get: (id: string) => apiRequest<{ summary: SummaryRecord }>(`/api/summaries/${id}`),
   generate: (
     payload: {
+      mode?: SummaryMode | 'auto'
       category: Category
       prompt: string
       brandName: string
