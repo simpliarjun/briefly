@@ -9,14 +9,21 @@ import {
   buildLinkBriefSystemInstruction,
   buildLinkBriefUserPrompt,
   buildPublisherCleanupPrompt,
+  buildScriptRepairPrompt,
+  buildWordCountRepairPrompt,
+  normalizePersonalise,
 } from '../prompts/linkBrief.js'
 import { logger } from '../utils/logger.js'
-import type { UserPreferences } from './accounts.js'
+import type { PersonaliseSettings, UserPreferences } from './accounts.js'
 import {
   assemblePlainText,
+  countWords,
   findPublisherLeaks,
   formatBatchPlainText,
+  hasNonEnglishBodyLeak,
+  isWordCountValid,
   type LinkBriefItem,
+  needsHeadlineTranslation,
   sanitizeBriefText,
 } from './briefValidator.js'
 import {
@@ -224,16 +231,21 @@ function parseSingleBriefResponse(
   }
 }
 
-async function sanitizeAndGuardPublisherLeak(
+async function sanitizeAndVerifyBrief(
   client: GeminiClientLike,
   env: AppEnv,
   systemInstruction: string,
   url: string,
   rawHeadline: string,
   rawDescription: string,
+  opts: {
+    useUrlContext: boolean
+    pastedText?: string
+    uploadedFile?: GeminiUploadedFileRef
+  },
   signal: AbortSignal,
 ): Promise<{ headline: string; description: string; plainText: string }> {
-  const headline = sanitizeBriefText(rawHeadline)
+  let headline = sanitizeBriefText(rawHeadline)
   let description = sanitizeBriefText(rawDescription)
 
   const leakedTokens = findPublisherLeaks(description, url)
@@ -260,8 +272,91 @@ async function sanitizeAndGuardPublisherLeak(
       }
     } catch (err) {
       if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw err
-      logger.warn({ err, url }, 'Publisher-leak cleanup pass failed; returning original validated text')
+      logger.warn({ err, url }, 'Publisher-leak cleanup pass failed; keeping original brief')
     }
+  }
+
+  const translateHeadline = needsHeadlineTranslation(headline)
+  const translateDescription = hasNonEnglishBodyLeak(description)
+  if (translateHeadline || translateDescription) {
+    try {
+      const scriptRes = await callLinkBriefModel(client, env, {
+        systemInstruction,
+        contents: [
+          {
+            text: buildScriptRepairPrompt({
+              url,
+              headline,
+              description,
+              translateHeadline,
+              translateDescription,
+            }),
+          },
+        ],
+        useUrlContext: false,
+        signal,
+      })
+      const repaired = parseSingleBriefResponse(scriptRes, false)
+      if (repaired.ok) {
+        if (translateHeadline) headline = sanitizeBriefText(repaired.headline)
+        if (translateDescription) description = sanitizeBriefText(repaired.description)
+      }
+    } catch (err) {
+      if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw err
+      logger.warn({ err, url }, 'Language/script repair pass failed; keeping current brief')
+    }
+  }
+
+  for (let repairAttempt = 1; repairAttempt <= 2 && !isWordCountValid(description); repairAttempt++) {
+    const currentWordCount = countWords(description)
+    try {
+      const repairPrompt = buildWordCountRepairPrompt({
+        url,
+        headline,
+        description,
+        currentWordCount,
+        useUrlContext: opts.useUrlContext,
+        pastedText: opts.pastedText,
+      })
+      const contents: unknown[] = [
+        ...(opts.uploadedFile
+          ? [{ fileData: { fileUri: opts.uploadedFile.uri, mimeType: opts.uploadedFile.mimeType } }]
+          : []),
+        { text: repairPrompt },
+      ]
+      const repairRes = await callLinkBriefModel(client, env, {
+        systemInstruction,
+        contents,
+        useUrlContext: opts.useUrlContext,
+        signal,
+      })
+      const repaired = parseSingleBriefResponse(repairRes, false)
+      if (!repaired.ok) break
+      const candidateDesc = sanitizeBriefText(repaired.description)
+      const nextWords = countWords(candidateDesc)
+      // Prefer the candidate if it moves inside [60, 80] or strictly closer to the 68-word midpoint
+      if (
+        isWordCountValid(candidateDesc) ||
+        Math.abs(nextWords - 68) < Math.abs(currentWordCount - 68)
+      ) {
+        description = candidateDesc
+      }
+      if (!translateHeadline && !needsHeadlineTranslation(repaired.headline)) {
+        headline = sanitizeBriefText(repaired.headline)
+      }
+    } catch (err) {
+      if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw err
+      logger.warn({ err, url, repairAttempt }, 'Word-count repair pass failed cleanly')
+      break
+    }
+  }
+
+  const finalWords = countWords(description)
+  if (!isWordCountValid(description)) {
+    logger.warn(
+      { url, finalWords },
+      'Link Brief remained outside 60–80 word target after 2 bounded repairs (source kept strictly factual)',
+    )
   }
 
   return {
@@ -321,13 +416,14 @@ async function processSingleUrlWithAutoRetry(
 
       const parsed = parseSingleBriefResponse(response, true)
       if (parsed.ok) {
-        const clean = await sanitizeAndGuardPublisherLeak(
+        const clean = await sanitizeAndVerifyBrief(
           client,
           env,
           params.systemInstruction,
           params.url,
           parsed.headline,
           parsed.description,
+          { useUrlContext: true },
           params.signal,
         )
         return {
@@ -387,6 +483,7 @@ export async function generateLinkBriefBatch(
     competitors: string[]
     timeZone: string
     preferences: UserPreferences
+    personalise?: Partial<PersonaliseSettings>
     notes: NoteContext[]
     attachmentLabels: Array<{ kind: 'pdf' | 'image' | 'link'; label: string }>
   },
@@ -397,7 +494,9 @@ export async function generateLinkBriefBatch(
   batchId: string
   items: LinkBriefItem[]
   plainText: string
+  personalise: PersonaliseSettings
 }> {
+  const resolvedPersonalise = normalizePersonalise(input.personalise, input.preferences)
   const brandCtx = resolveBrandContext(
     env,
     input.category,
@@ -405,7 +504,10 @@ export async function generateLinkBriefBatch(
     input.sector,
     input.competitors,
   )
-  const systemInstruction = buildLinkBriefSystemInstruction(brandCtx)
+  const systemInstruction = buildLinkBriefSystemInstruction({
+    ...brandCtx,
+    personalise: resolvedPersonalise,
+  })
 
   const items: LinkBriefItem[] = []
   const siblingDescriptions: string[] = []
@@ -440,7 +542,7 @@ export async function generateLinkBriefBatch(
     originalPrompt: input.originalPrompt,
     dateRange: '7 days',
     timeZone: input.timeZone,
-    preferences: input.preferences,
+    preferences: { ...input.preferences, ...resolvedPersonalise },
     notesSnapshot: input.notes,
     uploadedFiles: [],
     urls: input.urls,
@@ -458,6 +560,7 @@ export async function generateLinkBriefBatch(
     batchId: generationSessionId,
     items,
     plainText: formatBatchPlainText(items),
+    personalise: resolvedPersonalise,
   }
 }
 
@@ -474,11 +577,17 @@ export async function retryLinkBriefUrl(
     brandName?: string
     sector?: string
     competitors?: string[]
+    preferences?: UserPreferences
+    personalise?: Partial<PersonaliseSettings>
     existingDescriptions?: string[]
   },
   signal: AbortSignal,
 ): Promise<{ item: LinkBriefItem }> {
   const session = input.batchId ? await registry.getOrLoad(input.batchId, input.userId) : null
+  const resolvedPersonalise = normalizePersonalise(
+    input.personalise,
+    session?.preferences ?? input.preferences,
+  )
   const brandCtx = resolveBrandContext(
     env,
     input.category,
@@ -499,7 +608,10 @@ export async function retryLinkBriefUrl(
     itemId: input.itemId,
     url: input.url,
     category: input.category,
-    systemInstruction: buildLinkBriefSystemInstruction(brandCtx),
+    systemInstruction: buildLinkBriefSystemInstruction({
+      ...brandCtx,
+      personalise: resolvedPersonalise,
+    }),
     siblingDescriptions,
     notes: session?.notesSnapshot,
     allowThrowOnFirstQuotaError: true,
@@ -529,6 +641,9 @@ export async function recoverLinkBriefFallback(
     itemId: string
     originalUrl: string
     category: Category
+    sector?: string
+    preferences?: UserPreferences
+    personalise?: Partial<PersonaliseSettings>
     pastedText?: string
     uploadedFile?: GeminiUploadedFileRef
     existingDescriptions?: string[]
@@ -536,11 +651,15 @@ export async function recoverLinkBriefFallback(
   signal: AbortSignal,
 ): Promise<{ item: LinkBriefItem }> {
   const session = input.batchId ? await registry.getOrLoad(input.batchId, input.userId) : null
+  const resolvedPersonalise = normalizePersonalise(
+    input.personalise,
+    session?.preferences ?? input.preferences,
+  )
   const brandCtx = resolveBrandContext(
     env,
     input.category,
     session?.brandName,
-    session?.sector,
+    input.sector ?? session?.sector,
     session?.competitors,
   )
   const siblingDescriptions =
@@ -552,7 +671,10 @@ export async function recoverLinkBriefFallback(
           )
           .map((item) => item.description)
 
-  const systemInstruction = buildLinkBriefSystemInstruction(brandCtx)
+  const systemInstruction = buildLinkBriefSystemInstruction({
+    ...brandCtx,
+    personalise: resolvedPersonalise,
+  })
   const userText = buildLinkBriefUserPrompt({
     url: input.originalUrl,
     category: input.category,
@@ -594,13 +716,18 @@ export async function recoverLinkBriefFallback(
       attempts: 1,
     }
   } else {
-    const clean = await sanitizeAndGuardPublisherLeak(
+    const clean = await sanitizeAndVerifyBrief(
       client,
       env,
       systemInstruction,
       input.originalUrl,
       parsed.headline,
       parsed.description,
+      {
+        useUrlContext: false,
+        pastedText: input.pastedText,
+        uploadedFile: input.uploadedFile,
+      },
       signal,
     )
     item = {
@@ -635,6 +762,7 @@ export async function followUpLinkBrief(
     userId: string
     generationSessionId: string
     followUpPrompt: string
+    personalise?: Partial<PersonaliseSettings>
     extraNotes: NoteContext[]
     signal: AbortSignal
   },
@@ -644,6 +772,7 @@ export async function followUpLinkBrief(
   batchId: string
   items: LinkBriefItem[]
   plainText: string
+  personalise: PersonaliseSettings
 }> {
   const session = await registry.getOrLoad(input.generationSessionId, input.userId)
   if (!session) {
@@ -654,6 +783,7 @@ export async function followUpLinkBrief(
     )
   }
 
+  const resolvedPersonalise = normalizePersonalise(input.personalise, session.preferences)
   const mergedNotes = [
     ...session.notesSnapshot,
     ...input.extraNotes.filter((n) => !session.notesSnapshot.some((prev) => prev.id === n.id)),
@@ -669,7 +799,10 @@ export async function followUpLinkBrief(
     session.sector,
     session.competitors,
   )
-  const systemInstruction = buildLinkBriefSystemInstruction(brandCtx)
+  const systemInstruction = buildLinkBriefSystemInstruction({
+    ...brandCtx,
+    personalise: resolvedPersonalise,
+  })
 
   const promptText = buildLinkBriefFollowUpPrompt({
     category: session.category,
@@ -710,13 +843,14 @@ export async function followUpLinkBrief(
       nextOkMap.set(orig.itemId, orig)
       continue
     }
-    const clean = await sanitizeAndGuardPublisherLeak(
+    const clean = await sanitizeAndVerifyBrief(
       client,
       env,
       systemInstruction,
       orig.url,
       updated.headline,
       updated.description,
+      { useUrlContext: false },
       input.signal,
     )
     nextOkMap.set(orig.itemId, {
@@ -731,6 +865,7 @@ export async function followUpLinkBrief(
     item.status === 'ok' ? nextOkMap.get(item.itemId) ?? item : item,
   )
 
+  session.preferences = { ...session.preferences, ...resolvedPersonalise }
   session.notesSnapshot = mergedNotes
   session.linkBriefItems = updatedItems
   session.lastSummaryText = formatBatchPlainText(updatedItems)
@@ -743,5 +878,6 @@ export async function followUpLinkBrief(
     batchId: session.id,
     items: updatedItems,
     plainText: formatBatchPlainText(updatedItems),
+    personalise: resolvedPersonalise,
   }
 }

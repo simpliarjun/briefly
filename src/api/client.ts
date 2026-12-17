@@ -7,6 +7,7 @@ import type {
   KeyPoint,
   LinkBriefItem,
   NoteRecord,
+  PersonaliseSettings,
   SummaryMode,
   SummaryRecord,
   UserPreferences,
@@ -113,6 +114,7 @@ export const summariesApi = {
       timeZone: string
       noteIds: string[]
       links: string[]
+      personalise?: PersonaliseSettings
     },
     files: File[] = [],
     signal?: AbortSignal,
@@ -135,6 +137,7 @@ export const summariesApi = {
       batchId?: string
       items?: LinkBriefItem[]
       plainText?: string
+      personalise?: PersonaliseSettings
       dailyQuota: DailyQuota
     }>('/api/summaries/generate', {
       method: 'POST',
@@ -147,6 +150,7 @@ export const summariesApi = {
       generationSessionId: string
       followUpPrompt: string
       noteIds: string[]
+      personalise?: PersonaliseSettings
     },
     signal?: AbortSignal,
   ) =>
@@ -157,6 +161,7 @@ export const summariesApi = {
       batchId?: string
       items?: LinkBriefItem[]
       plainText?: string
+      personalise?: PersonaliseSettings
       dailyQuota: DailyQuota
     }>('/api/summaries/follow-up', {
       method: 'POST',
@@ -207,6 +212,8 @@ export const briefsApi = {
     itemId: string
     url: string
     category: Category
+    sector?: string
+    personalise?: PersonaliseSettings
     existingDescriptions?: string[]
   }) =>
     apiRequest<{ item: LinkBriefItem; dailyQuota: DailyQuota }>('/api/briefs/retry-url', {
@@ -219,6 +226,8 @@ export const briefsApi = {
       itemId: string
       originalUrl: string
       category: Category
+      sector?: string
+      personalise?: PersonaliseSettings
       pastedText?: string
       existingDescriptions?: string[]
     },

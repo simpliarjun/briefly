@@ -4,11 +4,30 @@ import { z } from 'zod'
 import type { UserPreferences } from '../services/accounts.js'
 
 const preferencesSchema = z.object({
-  length: z.enum(['Short', 'Balanced', 'Detailed']),
-  format: z.enum(['Key points', 'Paragraphs']),
-  tone: z.enum(['Conversational', 'Professional']),
-  language: z.enum(['English', 'Spanish', 'French']),
-  extra: z.string().trim().max(300).default(''),
+  length: z.enum(['Short', 'Balanced', 'Detailed']).optional(),
+  format: z.enum(['Key points', 'Paragraphs']).optional(),
+  tone: z
+    .enum([
+      'Neutral Editorial',
+      'Crisp Analytical',
+      'Executive Direct',
+      'Conversational',
+      'Professional',
+    ])
+    .optional(),
+  language: z.enum(['English', 'Spanish', 'French']).optional(),
+  extra: z.string().trim().max(300).optional(),
+  focus: z
+    .enum([
+      'Balanced',
+      'Business & Market Impact',
+      'Product & Specs',
+      'PR & Sentiment',
+      'Executive Brief',
+    ])
+    .optional(),
+  audience: z.enum(['PR & Comms Team', 'Leadership / CXO', 'Product & Strategy']).optional(),
+  steering: z.string().trim().max(200).optional(),
 })
 
 const themeSchema = z.object({

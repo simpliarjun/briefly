@@ -20,12 +20,39 @@ export type LinkBriefItem =
       attempts: number
     }
 
+export type PersonaliseFocus =
+  | 'Balanced'
+  | 'Business & Market Impact'
+  | 'Product & Specs'
+  | 'PR & Sentiment'
+  | 'Executive Brief'
+
+export type PersonaliseTone =
+  | 'Neutral Editorial'
+  | 'Crisp Analytical'
+  | 'Executive Direct'
+
+export type PersonaliseAudience =
+  | 'PR & Comms Team'
+  | 'Leadership / CXO'
+  | 'Product & Strategy'
+
+export interface PersonaliseSettings {
+  focus: PersonaliseFocus
+  tone: PersonaliseTone
+  audience: PersonaliseAudience
+  steering: string
+}
+
 export interface UserPreferences {
-  length: 'Short' | 'Balanced' | 'Detailed'
-  format: 'Key points' | 'Paragraphs'
-  tone: 'Conversational' | 'Professional'
-  language: 'English' | 'Spanish' | 'French'
-  extra: string
+  length?: 'Short' | 'Balanced' | 'Detailed'
+  format?: 'Key points' | 'Paragraphs'
+  tone?: PersonaliseTone | 'Conversational' | 'Professional'
+  language?: 'English' | 'Spanish' | 'French'
+  extra?: string
+  focus?: PersonaliseFocus
+  audience?: PersonaliseAudience
+  steering?: string
 }
 
 export interface DailyQuota {
@@ -78,6 +105,7 @@ export interface GeneratedSummaryPayload {
   noRecentNews: boolean
   noReliableSources: boolean
   groundingNotice?: string | null
+  personalise?: PersonaliseSettings
   sources: GroundedSource[]
   searchSuggestionsHtml: string | null
 }

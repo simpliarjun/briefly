@@ -4,15 +4,30 @@ import type { Pool } from 'pg'
 import { z } from 'zod'
 import type { AppEnv } from '../config/env.js'
 import { ApiError } from '../middleware/errorHandler.js'
+import {
+  buildPersonalisationBlock,
+  buildScriptRepairPrompt,
+  buildWordCountRepairPrompt,
+  HARDCODED_LANGUAGE_AND_LENGTH_RULES,
+  normalizePersonalise,
+} from '../prompts/linkBrief.js'
 import { logger } from '../utils/logger.js'
-import type { UserPreferences } from './accounts.js'
+import type { PersonaliseSettings, UserPreferences } from './accounts.js'
 
 export const FREE_TIER_FALLBACK_NOTICE =
   'Live web search is unavailable on the current quota. Summary generated from your inputs and notes only.'
 
 export type Category = 'Brand' | 'Industry' | 'Competition' | 'General'
 
-import type { LinkBriefItem, SummaryMode } from './briefValidator.js'
+import {
+  countWords,
+  hasNonEnglishBodyLeak,
+  isWordCountValid,
+  type LinkBriefItem,
+  needsHeadlineTranslation,
+  sanitizeBriefText,
+  type SummaryMode,
+} from './briefValidator.js'
 
 export interface GroundedSource {
   title: string
@@ -37,6 +52,7 @@ export interface GeneratedSummaryPayload {
   noRecentNews: boolean
   noReliableSources: boolean
   groundingNotice?: string | null
+  personalise?: PersonaliseSettings
   sources: GroundedSource[]
   searchSuggestionsHtml: string | null
 }
@@ -655,7 +671,8 @@ function formatCurrentDateInTimeZone(timeZone: string): string {
 }
 
 function buildSystemInstruction(
-  preferences: UserPreferences,
+  personalise: PersonaliseSettings,
+  sector: string,
   todayIso: string,
   timeZone: string,
   googleSearchEnabled: boolean,
@@ -667,9 +684,16 @@ function buildSystemInstruction(
     googleSearchEnabled
       ? 'GROUNDING RULE: Use Google Search grounding to find real, verifiable, recent news. Never invent headlines, dates, quotes, statistics, or source names. If insufficient recent stories exist in the requested window, set noRecentNews to true.'
       : 'GROUNDING RULE: Summarize ONLY verifiable facts from the provided URL Context pages, uploaded files, and user notes. When uploaded files or URLs are supplied, summarize their actual content to answer the prompt and keep noRecentNews false. Never invent headlines, dates, quotes, statistics, or external sources not present in the provided materials.',
-    `STYLE PREFERENCES: Length=${preferences.length}, Format=${preferences.format}, Tone=${preferences.tone}, Language=${preferences.language}${preferences.extra ? `, Extra=${preferences.extra}` : ''}.`,
+    HARDCODED_LANGUAGE_AND_LENGTH_RULES.replace(
+      'Summary descriptions MUST ALWAYS',
+      'Summary prose in `shortVersion`, `lede`, `keyPoints`, and `whyItMatters` MUST ALWAYS',
+    ).replace(
+      'Length MUST be strictly between 60 and 80 words',
+      '`shortVersion` MUST be strictly between 60 and 80 words',
+    ),
+    buildPersonalisationBlock(personalise, sector),
     'Write concise, plain, factual prose. Return JSON strictly matching the schema.',
-  ].join('\n')
+  ].join('\n\n')
 }
 
 export function wrapXmlTag(tag: string, value: string): string {
@@ -748,7 +772,8 @@ async function callGeminiWithGuardrails(
   env: AppEnv,
   params: {
     contents: unknown
-    preferences: UserPreferences
+    personalise: PersonaliseSettings
+    sector: string
     todayIso: string
     timeZone: string
     urls: string[]
@@ -762,7 +787,8 @@ async function callGeminiWithGuardrails(
     if (params.urls.length > 0) tools.push({ urlContext: {} })
     return {
       systemInstruction: buildSystemInstruction(
-        params.preferences,
+        params.personalise,
+        params.sector,
         params.todayIso,
         params.timeZone,
         withSearch,
@@ -879,6 +905,144 @@ function extractResultPayload(
   }
 }
 
+const researchRepairSchema = z.object({
+  title: z.string().trim().min(1).optional(),
+  headline: z.string().trim().min(1).optional(),
+  shortVersion: z.string().trim().min(1).optional(),
+  description: z.string().trim().min(1).optional(),
+})
+
+const RESEARCH_REPAIR_JSON_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['title', 'shortVersion'],
+  properties: {
+    title: { type: 'string' },
+    shortVersion: { type: 'string' },
+  },
+}
+
+async function enforceResearchSummaryRules(
+  client: GeminiClientLike,
+  env: AppEnv,
+  result: GeneratedSummaryPayload,
+  params: {
+    personalise: PersonaliseSettings
+    sector: string
+    todayIso: string
+    timeZone: string
+    urls: string[]
+    uploadedFiles: GeminiUploadedFileRef[]
+    signal: AbortSignal
+  },
+): Promise<GeneratedSummaryPayload> {
+  if (result.noRecentNews) {
+    return { ...result, personalise: params.personalise }
+  }
+
+  let title = result.title.trim()
+  let shortVersion = sanitizeBriefText(result.shortVersion)
+
+  const systemInstruction = buildSystemInstruction(
+    params.personalise,
+    params.sector,
+    params.todayIso,
+    params.timeZone,
+    false,
+  )
+
+  const runRepair = async (promptText: string) => {
+    const config: GenerateContentConfig = {
+      systemInstruction,
+      ...(params.urls.length > 0 ? { tools: [{ urlContext: {} }] } : {}),
+      responseMimeType: 'application/json',
+      responseJsonSchema: RESEARCH_REPAIR_JSON_SCHEMA,
+      maxOutputTokens: env.GEMINI_MAX_OUTPUT_TOKENS,
+      thinkingConfig: { thinkingLevel: mapEffortToThinkingLevel(env.GEMINI_EFFORT) },
+      abortSignal: params.signal,
+    }
+    const contents: unknown[] = [
+      ...params.uploadedFiles.map((f) => ({ fileData: { fileUri: f.uri, mimeType: f.mimeType } })),
+      { text: promptText },
+    ]
+    const resp = await runSingleModelWithTransientRetry(
+      client,
+      { model: env.GEMINI_MODEL, contents, config },
+      params.signal,
+    )
+    const raw = (resp.text || '').trim()
+    const jsonSlice = raw.match(/\{[\s\S]*\}/)?.[0] ?? raw
+    return researchRepairSchema.parse(JSON.parse(jsonSlice))
+  }
+
+  const translateHeadline = needsHeadlineTranslation(title)
+  const translateBody = hasNonEnglishBodyLeak(shortVersion)
+  if (translateHeadline || translateBody) {
+    try {
+      const repaired = await runRepair(
+        buildScriptRepairPrompt({
+          headline: title,
+          description: shortVersion,
+          translateHeadline,
+          translateDescription: translateBody,
+        }),
+      )
+      const nextTitle = (repaired.title ?? repaired.headline ?? '').trim()
+      const nextBody = sanitizeBriefText(repaired.shortVersion ?? repaired.description ?? '')
+      if (translateHeadline && nextTitle) title = nextTitle
+      if (translateBody && nextBody) shortVersion = nextBody
+    } catch (err) {
+      if (params.signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw err
+      logger.warn({ err }, 'Research script/language repair failed; keeping draft')
+    }
+  }
+
+  for (let attempt = 1; attempt <= 2 && !isWordCountValid(shortVersion); attempt++) {
+    const currentWordCount = countWords(shortVersion)
+    try {
+      const repaired = await runRepair(
+        buildWordCountRepairPrompt({
+          headline: title,
+          description: shortVersion,
+          currentWordCount,
+          useUrlContext: params.urls.length > 0,
+        }),
+      )
+      const candidateBody = sanitizeBriefText(repaired.shortVersion ?? repaired.description ?? '')
+      if (!candidateBody) break
+      const nextWords = countWords(candidateBody)
+      if (
+        isWordCountValid(candidateBody) ||
+        Math.abs(nextWords - 68) < Math.abs(currentWordCount - 68)
+      ) {
+        shortVersion = candidateBody
+      }
+      const nextTitle = (repaired.title ?? repaired.headline ?? '').trim()
+      if (!translateHeadline && nextTitle && !needsHeadlineTranslation(nextTitle)) {
+        title = nextTitle
+      }
+    } catch (err) {
+      if (params.signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw err
+      logger.warn({ err, attempt }, 'Research word-count repair failed cleanly')
+      break
+    }
+  }
+
+  if (!isWordCountValid(shortVersion)) {
+    logger.warn(
+      { finalWords: countWords(shortVersion) },
+      'Research shortVersion remained outside 60–80 word range after 2 bounded repairs',
+    )
+  }
+
+  return {
+    ...result,
+    title,
+    shortVersion,
+    personalise: params.personalise,
+  }
+}
+
 export async function generateGroundedSummary(
   client: GeminiClientLike,
   registry: ActiveSessionRegistry,
@@ -894,6 +1058,7 @@ export async function generateGroundedSummary(
     dateRange: string
     timeZone: string
     preferences: UserPreferences
+    personalise?: Partial<PersonaliseSettings>
     notes: NoteContext[]
     uploadedFiles?: GeminiUploadedFileRef[]
     urls?: string[]
@@ -901,6 +1066,7 @@ export async function generateGroundedSummary(
   },
   signal: AbortSignal,
 ): Promise<{ generationSessionId: string; result: GeneratedSummaryPayload }> {
+  const resolvedPersonalise = normalizePersonalise(input.personalise, input.preferences)
   const todayIso = formatCurrentDateInTimeZone(input.timeZone)
   const uploadedFiles = input.uploadedFiles ?? []
   const promptUrls = extractHttpUrlsFromText(input.prompt)
@@ -946,20 +1112,30 @@ export async function generateGroundedSummary(
 
   const { response, usedGroundingFallback } = await callGeminiWithGuardrails(client, env, {
     contents,
-    preferences: input.preferences,
+    personalise: resolvedPersonalise,
+    sector: input.sector,
     todayIso,
     timeZone: input.timeZone,
     urls,
     signal,
   })
 
-  const result = extractResultPayload(
+  const rawResult = extractResultPayload(
     response,
     input.dateRange,
     env,
     uploadedFiles.length,
     usedGroundingFallback,
   )
+  const result = await enforceResearchSummaryRules(client, env, rawResult, {
+    personalise: resolvedPersonalise,
+    sector: input.sector,
+    todayIso,
+    timeZone: input.timeZone,
+    urls,
+    uploadedFiles,
+    signal,
+  })
 
   const generationSessionId = input.sessionId ?? crypto.randomUUID()
   const now = Date.now()
@@ -973,7 +1149,7 @@ export async function generateGroundedSummary(
     originalPrompt: input.prompt,
     dateRange: result.dateRangeUsed,
     timeZone: input.timeZone,
-    preferences: input.preferences,
+    preferences: { ...input.preferences, ...resolvedPersonalise },
     notesSnapshot: input.notes,
     uploadedFiles,
     urls,
@@ -997,6 +1173,7 @@ export async function followUpGroundedSummary(
     userId: string
     generationSessionId: string
     followUpPrompt: string
+    personalise?: Partial<PersonaliseSettings>
     extraNotes: NoteContext[]
     signal: AbortSignal
   },
@@ -1010,6 +1187,7 @@ export async function followUpGroundedSummary(
     )
   }
 
+  const resolvedPersonalise = normalizePersonalise(input.personalise, session.preferences)
   const mergedNotes = [
     ...session.notesSnapshot,
     ...input.extraNotes.filter((n) => !session.notesSnapshot.some((prev) => prev.id === n.id)),
@@ -1044,21 +1222,32 @@ export async function followUpGroundedSummary(
 
   const { response, usedGroundingFallback } = await callGeminiWithGuardrails(client, env, {
     contents,
-    preferences: session.preferences,
+    personalise: resolvedPersonalise,
+    sector: session.sector,
     todayIso,
     timeZone: session.timeZone,
     urls: session.urls,
     signal: input.signal,
   })
 
-  const result = extractResultPayload(
+  const rawResult = extractResultPayload(
     response,
     session.dateRange,
     env,
     session.uploadedFiles.length,
     usedGroundingFallback,
   )
+  const result = await enforceResearchSummaryRules(client, env, rawResult, {
+    personalise: resolvedPersonalise,
+    sector: session.sector,
+    todayIso,
+    timeZone: session.timeZone,
+    urls: session.urls,
+    uploadedFiles: session.uploadedFiles,
+    signal: input.signal,
+  })
 
+  session.preferences = { ...session.preferences, ...resolvedPersonalise }
   session.notesSnapshot = mergedNotes
   session.lastSummaryText = JSON.stringify(result)
   session.lastAccessedAt = Date.now()

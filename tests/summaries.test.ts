@@ -546,7 +546,8 @@ describe('Summaries API: generate, follow-up, save, isolation, 30-day restore & 
           text: JSON.stringify({
             title: 'Recovered summary',
             lede: 'Succeeded on retry.',
-            shortVersion: 'Retry worked.',
+            shortVersion:
+              'Technology shares advanced across Asian and European trading sessions on Wednesday after leading semiconductor foundries reaffirmed full-year capital expenditure plans despite foreign currency volatility. Company executives highlighted steady foundry orders for mobile application processors, power-management integrated circuits, and high-bandwidth memory modules, noting that component inventories across regional smartphone distributors have largely returned to seasonal four-week levels entering the final fiscal quarter of the year.',
             keyPoints: [],
             whyItMatters: 'Resilience.',
             dateRangeUsed: '7 days',
@@ -571,5 +572,73 @@ describe('Summaries API: generate, follow-up, save, isolation, 30-day restore & 
     expect(res.status).toBe(200)
     expect(calls).toBe(2)
     expect(res.body.result.title).toBe('Recovered summary')
+  })
+
+  it('enforces 60-80 word shortVersion and injects Personalise + active sector in Research Mode', async () => {
+    const alice = await createAuthedAgent('research-personalise@example.com', 'Research User')
+    const shortWords20 =
+      'Global smartphone shipments recovered modestly during Q3 as mid-range 5G handsets gained traction across emerging markets.'
+    const repairedWords67 =
+      'Global smartphone shipments grew 6% year-on-year in Q3 2026 as affordable 5G handsets drove replacement demand across India and Southeast Asia. Industry trackers noted stronger component orders across display panels, battery cells, and mid-tier processors, while average selling prices climbed 4% sequentially as brands focused on camera upgrades and faster charging across volume tiers for festive retail channels.'
+
+    const systemInstructions: string[] = []
+    const spyGemini = makeFakeGemini({
+      generateContent: vi.fn(async ({ contents, config }) => {
+        systemInstructions.push(String(config?.systemInstruction ?? ''))
+        const blob = JSON.stringify(contents)
+        const isRepair = blob.includes('WordCountRepair')
+        return {
+          text: JSON.stringify({
+            title: 'Global 5G Handsets Drive Q3 Recovery',
+            lede: 'Shipments climbed on festive demand.',
+            shortVersion: isRepair ? repairedWords67 : shortWords20,
+            keyPoints: [{ lead: '5G growth.', body: 'Volume handsets led orders.' }],
+            whyItMatters: 'Signals steady festive build demand.',
+            dateRangeUsed: '7 days',
+            readTime: '2 min read',
+            noRecentNews: false,
+          }),
+          candidates: [
+            { groundingMetadata: { groundingChunks: [{ web: { uri: 'https://example.org/q3', title: 'Report' } }] } },
+          ],
+        }
+      }),
+    })
+
+    const app = createApp({ pool, env: testEnv, geminiClient: spyGemini })
+    const cookie = await loginAs(app, 'research-personalise@example.com', alice.password)
+
+    const res = await request(app)
+      .post('/api/summaries/generate')
+      .set('Cookie', cookie)
+      .set('Origin', 'http://localhost:5173')
+      .set('X-Requested-With', 'fetch')
+      .send({
+        category: 'Industry',
+        sector: 'Mobile',
+        prompt: 'Latest global smartphone shipment recovery',
+        personalise: {
+          focus: 'Business & Market Impact',
+          tone: 'Executive Direct',
+          audience: 'Leadership / CXO',
+          steering: 'Emphasize festive ASP shifts.',
+        },
+      })
+
+    expect(res.status).toBe(200)
+    expect(res.body.mode).toBe('research')
+    expect(systemInstructions.length).toBeGreaterThanOrEqual(2)
+    expect(systemInstructions[0]).toContain('Business & Market Impact')
+    expect(systemInstructions[0]).toContain('Executive Direct')
+    expect(systemInstructions[0]).toContain('Leadership / CXO')
+    expect(systemInstructions[0]).toContain('Emphasize festive ASP shifts.')
+    expect(systemInstructions[0]).toContain('Mobile')
+    expect(res.body.result.shortVersion).toBe(repairedWords67)
+    expect(res.body.result.personalise).toMatchObject({
+      focus: 'Business & Market Impact',
+      tone: 'Executive Direct',
+      audience: 'Leadership / CXO',
+      steering: 'Emphasize festive ASP shifts.',
+    })
   })
 })

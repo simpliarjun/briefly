@@ -21,6 +21,7 @@ import {
   retryLinkBriefUrl,
 } from '../services/linkBriefService.js'
 import { consumeDailyQuota, refundDailyQuota } from '../services/retention.js'
+import { personaliseSchema } from './summaries.js'
 
 const categorySchema = z.enum(['Brand', 'Industry', 'Competition', 'General'])
 
@@ -29,6 +30,8 @@ const retryUrlSchema = z.object({
   itemId: z.string().trim().min(1).max(100),
   url: z.string().trim().min(1).max(2000),
   category: categorySchema,
+  sector: z.string().trim().max(40).optional(),
+  personalise: personaliseSchema,
   existingDescriptions: z.array(z.string().trim().max(4000)).max(20).optional().default([]),
 })
 
@@ -37,6 +40,8 @@ const fallbackSchema = z.object({
   itemId: z.string().trim().min(1).max(100),
   originalUrl: z.string().trim().min(1).max(2000),
   category: categorySchema,
+  sector: z.string().trim().max(40).optional(),
+  personalise: personaliseSchema,
   pastedText: z.string().trim().max(40000).optional().default(''),
   existingDescriptions: z.array(z.string().trim().max(4000)).max(20).optional().default([]),
 })
@@ -98,6 +103,9 @@ export function createBriefsRouter(deps: {
           itemId: parsed.itemId,
           url: parsed.url.trim(),
           category: parsed.category,
+          sector: parsed.sector,
+          preferences: user.preferences,
+          personalise: parsed.personalise,
           existingDescriptions: parsed.existingDescriptions,
         },
         abortController.signal,
@@ -191,6 +199,9 @@ export function createBriefsRouter(deps: {
           itemId: parsed.itemId,
           originalUrl: parsed.originalUrl.trim(),
           category: parsed.category,
+          sector: parsed.sector,
+          preferences: user.preferences,
+          personalise: parsed.personalise,
           pastedText: parsed.pastedText,
           uploadedFile: uploadedFiles[0],
           existingDescriptions: parsed.existingDescriptions,

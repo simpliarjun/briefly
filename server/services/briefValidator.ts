@@ -194,6 +194,47 @@ export function sanitizeBriefText(raw: string): string {
   return text
 }
 
+/**
+ * Counts non-empty word tokens deterministically while keeping numbers, currency, percentages,
+ * and hyphenated terms intact as single word tokens.
+ */
+export function countWords(text: string): number {
+  const normalized = text
+    .replace(/[\u2014\u2013/]+/g, ' ')
+    .trim()
+  if (!normalized) return 0
+  return normalized
+    .split(/\s+/)
+    .map((token) => token.replace(/^[^\p{L}\p{N}$£€₹¥]+|[^\p{L}\p{N}%]+$/gu, ''))
+    .filter((token) => /[\p{L}\p{N}]/u.test(token))
+    .length
+}
+
+export function isWordCountValid(text: string, min = 60, max = 80): boolean {
+  const words = countWords(text)
+  return words >= min && words <= max
+}
+
+// Non-Latin, non-Devanagari scripts (regional Indian languages, CJK, Arabic, Cyrillic, etc.)
+const NON_LATIN_NON_HINDI_RE =
+  /[\u0980-\u0DFF\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u0370-\u03FF]/
+
+// Any non-Latin script in summary bodies violates the English-only summary requirement
+const NON_LATIN_BODY_RE =
+  /[\u0900-\u0DFF\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u0370-\u03FF]/
+
+export function needsHeadlineTranslation(headline: string): boolean {
+  return NON_LATIN_NON_HINDI_RE.test(headline)
+}
+
+export function hasNonEnglishBodyLeak(text: string): boolean {
+  if (!text.trim()) return false
+  if (NON_LATIN_BODY_RE.test(text)) return true
+  const asciiLetters = (text.match(/[A-Za-z]/g) || []).length
+  const totalLetters = (text.match(/\p{L}/gu) || []).length
+  return totalLetters > 0 && asciiLetters / totalLetters < 0.7
+}
+
 export function assemblePlainText(
   headline: string,
   originalUrl: string,

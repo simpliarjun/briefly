@@ -136,7 +136,8 @@ describe('Free Tier Guardrails, Grounding Fallback & Vercel Stateless Readiness'
             text: JSON.stringify({
               title: 'Fallback Briefing',
               lede: 'Prepared from prompt and notes.',
-              shortVersion: 'Summary produced without live search.',
+              shortVersion:
+                'Market briefings generated from user-supplied notes highlight stable smartphone component pricing through the current fiscal quarter despite tighter live web search quotas. Industry analysts noted balanced memory inventories, steady organic light-emitting diode display panel lead times, and continued manufacturer focus on mid-tier 5G battery capacity upgrades across Indian retail channels, while awaiting fuller shipment confirmations in upcoming quarterly financial results.',
               keyPoints: [{ lead: 'Context used.', body: 'Focused on your inputs.' }],
               whyItMatters: 'Honest grounding-free fallback.',
               dateRangeUsed: '7 days',

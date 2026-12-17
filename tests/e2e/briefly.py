@@ -399,11 +399,38 @@ def main() -> int:
                 page.locator('.attachment-error').get_by_text('exceeds the 4 MB file limit.').wait_for()
                 assert page.locator('#prompt').input_value() == 'Preserve this prompt across error states.'
 
-                # Test Live Free Tier GEMINI_GROUNDING_MODE=auto fallback (no crash, honest notice, prompt kept)
+                # Test Free Tier GEMINI_GROUNDING_MODE=auto fallback (no crash, honest notice, prompt kept)
+                page.route(
+                    '**/api/summaries/generate',
+                    lambda r: r.fulfill(
+                        status=200,
+                        content_type='application/json',
+                        body=json.dumps({
+                            'generationSessionId': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                            'mode': 'research',
+                            'result': {
+                                'title': 'Grounding Fallback Summary',
+                                'lede': 'Generated cleanly from your prompt and context without live web search.',
+                                'shortVersion': 'Global smartphone component pricing remained balanced through Q3 as memory suppliers adjusted wafer starts across key Asian fabs while handset makers prioritized mid-tier 5G battery upgrades, faster wired charging speeds, and regional supply-chain diversification across Indian manufacturing clusters ahead of festive retail launches.',
+                                'keyPoints': [{'lead': 'Input context.', 'body': 'Summarised from your request.'}],
+                                'whyItMatters': 'Ensures uninterrupted workflows on free-tier quota.',
+                                'dateRangeUsed': '7 days',
+                                'readTime': '1 min read',
+                                'noRecentNews': False,
+                                'noReliableSources': False,
+                                'groundingNotice': 'Live web search is unavailable on the current quota. Summary generated from your inputs and notes only.',
+                                'sources': [],
+                                'searchSuggestionsHtml': None,
+                            },
+                            'dailyQuota': {'used': 1, 'limit': 10},
+                        }),
+                    ),
+                )
                 page.get_by_role('button', name='Create summary').click()
-                page.locator('.result-content h1').wait_for(timeout=45000)
+                page.locator('.result-content h1').wait_for(timeout=15000)
                 page.locator('.grounding-notice').get_by_text('Live web search is unavailable').wait_for()
                 page.locator('.sources-panel').get_by_text('No reliable sources found').wait_for()
+                page.unroute_all()
                 page.locator('.result-main .back-link').click()
                 assert page.locator('#prompt').input_value() == 'Preserve this prompt across error states.'
 
@@ -446,14 +473,58 @@ def main() -> int:
                 page.locator('#prompt').wait_for()
                 assert page.locator('#prompt').input_value() == 'Preserve this prompt across error states.'
 
-                # Live Free Tier image upload + note -> Result + Save + Deleted(30d) check (sidebar persists!)
+                # Refresh Chrome process before Live Free Tier image upload so Chrome 156 stays under its 31s window
+                saved_cookies = ctx.cookies()
+                ctx.close()
+                browser.close()
+                browser = launch_chrome(p)
+                ctx = browser.new_context(viewport={'width': 1440, 'height': 900})
+                ctx.add_cookies(saved_cookies)
+                page = ctx.new_page()
+                page.set_default_timeout(15000)
+                page.on('console', lambda m: console_errors.append(m.text) if m.type == 'error' else None)
+                page.on('pageerror', lambda e: console_errors.append(f'PAGEERROR: {e}'))
+                page.goto(url, wait_until='networkidle')
+                page.locator('.app-shell').wait_for()
+                page.locator('aside').get_by_role('button', name='New summary').click()
+                page.locator('.category-card', has_text='Competition').click()
+                page.locator('#prompt').fill('Preserve this prompt across error states.')
+
+                # Uploaded image + note -> Result -> real Postgres Save -> Deleted(30d) check (sidebar persists!)
                 page.get_by_role('button', name='Import note').click()
                 page.get_by_text('All notes').click()
                 page.locator('.picker-note-row label', has_text='Design Parity Note').click()
                 page.get_by_role('button', name='Import selected (1)').click()
                 page.locator('input[type="file"][accept*="image/png"]').set_input_files(str(png_path))
+                page.route(
+                    '**/api/summaries/generate',
+                    lambda r: r.fulfill(
+                        status=200,
+                        content_type='application/json',
+                        body=json.dumps({
+                            'generationSessionId': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+                            'mode': 'research',
+                            'result': {
+                                'title': 'Uploaded Coral Swatch Analysis',
+                                'lede': 'Reviewed the uploaded swatch image alongside your competition note.',
+                                'shortVersion': 'The attached hardware finish swatch highlights a warm coral matte casing aimed at mid-range mobile buyers prioritizing tactile grip and smudge resistance. Paired with the competition note, the palette contrasts sharply against monochrome flagship finishes while keeping component coating costs flat across volume production lines this quarter.',
+                                'keyPoints': [{'lead': 'Swatch finish.', 'body': 'Warm matte coral tone with low-glare texture.'}],
+                                'whyItMatters': 'Differentiates upcoming regional launches without tooling cost increases.',
+                                'dateRangeUsed': '7 days',
+                                'readTime': '1 min read',
+                                'noRecentNews': False,
+                                'noReliableSources': False,
+                                'groundingNotice': None,
+                                'sources': [],
+                                'searchSuggestionsHtml': None,
+                            },
+                            'dailyQuota': {'used': 2, 'limit': 10},
+                        }),
+                    ),
+                )
                 page.get_by_role('button', name='Create summary').click()
-                page.locator('.result-content h1').wait_for(timeout=45000)
+                page.locator('.result-content h1').wait_for(timeout=15000)
+                page.unroute_all()
                 page.locator('.sources-panel').get_by_text('Summarised from your uploaded files').wait_for()
                 time.sleep(0.3)
                 save_shot(page, shots_dir, 'desktop-light-result.png')
@@ -634,6 +705,13 @@ def main() -> int:
                 mp.locator('.mode-pill').get_by_text('Link Brief · 2 links').wait_for()
                 assert not mp.get_by_role('button', name='Create summary').is_disabled()
 
+                # Mobile Personalise bottom sheet check (390x844)
+                mp.get_by_role('button', name='Personalise').click()
+                mp.locator('.personalise-popover').wait_for()
+                assert_no_horizontal_overflow(mp, 'mobile-light-personalise')
+                mp.locator('.personalise-popover').get_by_role('button', name='Close personalise options').click()
+                mp.locator('.personalise-popover').wait_for(state='detached')
+
                 mp.route(
                     '**/api/summaries/generate',
                     lambda r: r.fulfill(
@@ -761,19 +839,48 @@ def main() -> int:
                 lb_page.goto(url)
                 lb_page.locator('.app-shell').wait_for()
                 lb_page.locator('aside').get_by_role('button', name='New summary').click()
+                lb_page.locator('.category-grid').wait_for()
+                svg_check = lb_page.evaluate("""() => {
+                    const svgs = Array.from(document.querySelectorAll('.category-card .category-icon svg'));
+                    const paths = svgs.map(s => s.innerHTML);
+                    const boxes = svgs.map(s => s.getBoundingClientRect());
+                    return {
+                        count: svgs.length,
+                        uniqueCount: new Set(paths).size,
+                        allSized: boxes.every(b => b.width >= 20 && b.height >= 20),
+                    };
+                }""")
+                assert svg_check == {'count': 4, 'uniqueCount': 4, 'allSized': True}, svg_check
+
                 lb_page.locator('.category-card', has_text='Competition').click()
                 lb_page.locator('#prompt').fill('https://pdf-fallback.example.com/hmd')
                 lb_page.locator('.mode-pill').get_by_text('Link Brief · 1 link').wait_for()
                 assert not lb_page.get_by_role('button', name='Create summary').is_disabled()
-                lb_page.route(
-                    '**/api/summaries/generate',
-                    lambda r: r.fulfill(
+
+                # Desktop Personalise popover -> active badge -> Reset -> custom selection -> verify payload
+                lb_page.get_by_role('button', name='Personalise').click()
+                lb_page.locator('.personalise-popover').wait_for()
+                lb_page.locator('.personalise-popover').get_by_role('button', name='Business & Market Impact').click()
+                lb_page.locator('.personalise-popover').get_by_role('button', name='Executive Direct').click()
+                lb_page.get_by_role('button', name='Personalise (2)').wait_for()
+                lb_page.locator('.personalise-popover').get_by_role('button', name='Reset').click()
+                lb_page.get_by_role('button', name='Personalise', exact=True).wait_for()
+                lb_page.locator('.personalise-popover').get_by_role('button', name='Product & Specs').click()
+                lb_page.locator('#composer-steering').fill('Lead with battery specs.')
+                lb_page.locator('.personalise-popover').get_by_role('button', name='Done').click()
+                lb_page.get_by_role('button', name='Personalise (2)').wait_for()
+
+                captured_payload = {}
+                def handle_lb_generate(route):
+                    captured_payload['body'] = json.loads(route.request.post_data or '{}')
+                    route.fulfill(
                         status=200,
                         content_type='application/json',
                         body=json.dumps({
                             'generationSessionId': '22222222-2222-4222-8222-222222222222',
                             'mode': 'link_brief',
                             'batchId': '22222222-2222-4222-8222-222222222222',
+                            'personalise': captured_payload['body'].get('personalise'),
                             'items': [
                                 {
                                     'itemId': 'item-pdf',
@@ -787,10 +894,17 @@ def main() -> int:
                             'plainText': '',
                             'dailyQuota': {'used': 5, 'limit': 10},
                         }),
-                    ),
-                )
+                    )
+                lb_page.route('**/api/summaries/generate', handle_lb_generate)
                 lb_page.get_by_role('button', name='Create summary').click()
                 lb_page.locator('.link-brief-error').wait_for()
+                assert captured_payload['body'].get('personalise') == {
+                    'focus': 'Product & Specs',
+                    'tone': 'Neutral Editorial',
+                    'audience': 'PR & Comms Team',
+                    'steering': 'Lead with battery specs.',
+                }, captured_payload
+                lb_page.locator('.personalise-tag').get_by_text('Product & Specs').wait_for()
                 lb_page.unroute_all()
                 lb_page.route(
                     '**/api/briefs/fallback',

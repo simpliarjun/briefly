@@ -33,6 +33,23 @@ import { consumeDailyQuota, refundDailyQuota } from '../services/retention.js'
 
 const categorySchema = z.enum(['Brand', 'Industry', 'Competition', 'General'])
 
+export const personaliseSchema = z
+  .object({
+    focus: z
+      .enum([
+        'Balanced',
+        'Business & Market Impact',
+        'Product & Specs',
+        'PR & Sentiment',
+        'Executive Brief',
+      ])
+      .optional(),
+    tone: z.enum(['Neutral Editorial', 'Crisp Analytical', 'Executive Direct']).optional(),
+    audience: z.enum(['PR & Comms Team', 'Leadership / CXO', 'Product & Strategy']).optional(),
+    steering: z.string().trim().max(200).optional(),
+  })
+  .optional()
+
 const generateSchema = z.object({
   mode: z.enum(['auto', 'research', 'link_brief']).optional().default('auto'),
   category: categorySchema,
@@ -44,12 +61,14 @@ const generateSchema = z.object({
   timeZone: z.string().trim().min(1).max(80).default('UTC'),
   noteIds: z.array(z.string().uuid()).max(20).default([]),
   links: z.array(z.string().trim().max(2000)).max(5).default([]),
+  personalise: personaliseSchema,
 })
 
 const followUpSchema = z.object({
   generationSessionId: z.string().uuid(),
   followUpPrompt: z.string().trim().max(4000).default(''),
   noteIds: z.array(z.string().uuid()).max(20).default([]),
+  personalise: personaliseSchema,
 })
 
 const linkBriefItemSchema = z.discriminatedUnion('status', [
@@ -292,6 +311,7 @@ export function createSummariesRouter(deps: {
             competitors: parsed.competitors,
             timeZone: parsed.timeZone,
             preferences: user.preferences,
+            personalise: parsed.personalise,
             notes,
             attachmentLabels: orderedUrls.map((u) => ({
               kind: 'link' as const,
@@ -320,6 +340,7 @@ export function createSummariesRouter(deps: {
             dateRange: parsed.dateRange,
             timeZone: parsed.timeZone,
             preferences: user.preferences,
+            personalise: parsed.personalise,
             notes,
             uploadedFiles,
             urls: orderedUrls,
@@ -396,6 +417,7 @@ export function createSummariesRouter(deps: {
           userId: user.id,
           generationSessionId: parsed.generationSessionId,
           followUpPrompt: parsed.followUpPrompt,
+          personalise: parsed.personalise,
           extraNotes,
           signal: abortController.signal,
         })
@@ -405,6 +427,7 @@ export function createSummariesRouter(deps: {
           userId: user.id,
           generationSessionId: parsed.generationSessionId,
           followUpPrompt: parsed.followUpPrompt,
+          personalise: parsed.personalise,
           extraNotes,
           signal: abortController.signal,
         })

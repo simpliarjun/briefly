@@ -224,3 +224,20 @@
 @media (pointer: coarse), (max-width:600px) {
   .link-brief-card-actions button, .result-actions button { min-height:44px; }
 }
+.tool-select.active { background:#eeecf8; color:#615a94; border:1px solid #ded9f0; font-weight:700; }
+.dark-theme .tool-select.active { background:#35314b; color:#d2cdf5; border-color:#494366; }
+.personalise-popover { width:400px; max-width:min(400px, 90vw); max-height:76dvh; overflow:auto; }
+.personalise-popover .preference-content { gap:14px; margin:4px 0 14px; }
+.personalise-popover textarea { min-height:72px; }
+.personalise-actions { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-top:4px; }
+.personalise-actions-right { display:flex; align-items:center; gap:8px; }
+.personalise-actions-right button { min-height:40px; padding:0 14px; }
+.personalise-tag { display:inline-flex; align-items:center; padding:4px 10px; border-radius:20px; background:#eeecf8; color:#615a94; font-size:10px; font-weight:700; }
+.dark-theme .personalise-tag { background:#35314b; color:#d2cdf5; }
+@media (max-width:850px) {
+  .personalise-popover { width:100%; max-width:none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .category-card, .sidebar-new, .send-button, .chip, .suggestion-chip, .tool-select, .restore-button, .link-brief-card-actions button { transition:none; }
+  .category-card:hover, .button:hover { transform:none; }
+}
